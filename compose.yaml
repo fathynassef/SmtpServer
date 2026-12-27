@@ -1,0 +1,56 @@
+# Deployed as mail.queeny-pharmacy.online. TLS cert comes from certbot (nginx site
+# mail.queeny-pharmacy.online); its renew hook /usr/local/sbin/smtpserver-cert-deploy copies it
+# into /etc/smtpserver/certs, the smtpserver service picks up the renewed cert by itself and the hook
+# reloads dovecot. Accounts are managed with deploy/mail-user.
+services:
+  smtpserver:
+    build: .
+    image: smtpserver-worker
+    # Don't inherit the host's search domain, mail servers must only be looked up by their full name.
+    dns_search: .
+    environment:
+      SmtpServer__ServerName: mail.queeny-pharmacy.online
+      # The container runs as non-root, so it listens on high ports mapped to 25/587/465 below.
+      SmtpServer__Ports__0: "2525"
+      SmtpServer__SubmissionPorts__0: "2587"
+      SmtpServer__SecurePorts__0: "2465"
+      SmtpServer__CertificatePath: /certs/fullchain.pem
+      SmtpServer__CertificateKeyPath: /certs/privkey.pem
+      SmtpServer__Domain: queeny-pharmacy.online
+      SmtpServer__UsersPath: /accounts/users
+      SmtpServer__MailPath: /mail
+      SmtpServer__QueuePath: /queue
+      SmtpServer__DkimKeyPath: /dkim/mail.pem
+      SmtpServer__DkimSelector: mail
+    volumes:
+      - /etc/smtpserver/certs:/certs:ro
+      - /etc/smtpserver/accounts:/accounts:ro
+      - /etc/smtpserver/dkim:/dkim:ro
+      - /var/lib/smtpserver/mail:/mail
+      - /var/lib/smtpserver/queue:/queue
+    ports:
+      - "169.58.159.149:25:2525"   # mail from other servers, STARTTLS
+      - "169.58.159.149:587:2587"  # sending with a login, STARTTLS
+      - "169.58.159.149:465:2465"  # sending with a login, implicit TLS
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+  dovecot:
+    image: dovecot/dovecot:2.3-latest
+    volumes:
+      - ./deploy/dovecot.conf:/etc/dovecot/dovecot.conf:ro
+      - /etc/smtpserver/certs:/certs:ro
+      - /etc/smtpserver/accounts:/accounts:ro
+      - /var/lib/smtpserver/mail:/mail
+    ports:
+      - "169.58.159.149:993:993"  # IMAP, implicit TLS
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped

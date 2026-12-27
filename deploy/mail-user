@@ -1,0 +1,52 @@
+#!/bin/bash
+# Manage the mail accounts; changes apply immediately, without a restart.
+#   mail-user list
+#   mail-user set <address>      add an account or change its password (prompted, or read from stdin)
+#   mail-user remove <address>   the stored mail is kept
+set -euo pipefail
+
+users="${USERS_FILE:-/etc/smtpserver/accounts/users}"
+address="${2:-}"
+address="${address,,}"
+
+others() {
+    awk -F: -v address="$address" '$1 != address' "$users"
+}
+
+replace() {
+    chown --reference="$users" "$1"
+    chmod --reference="$users" "$1"
+    mv "$1" "$users"
+}
+
+if [[ "${1:-}" != list && ! "$address" =~ ^[a-z0-9._+-]+@[a-z0-9.-]+$ ]]; then
+    sed -n '2,5s/^# \{0,1\}//p' "$0" >&2
+    exit 1
+fi
+
+new="$(mktemp "$users.XXXXXX")"
+trap 'rm -f "$new"' EXIT
+
+case "$1" in
+    list)
+        cut -d: -f1 "$users"
+        ;;
+    set)
+        read -rsp "Password for $address: " password
+        echo >&2
+        [[ ${#password} -ge 10 ]] || { echo "The password must have at least 10 characters." >&2; exit 1; }
+        hash="$(printf '%s\n%s\n' "$password" "$password" | docker run --rm -i --network none --entrypoint doveadm dovecot/dovecot:2.3-latest pw -s BLF-CRYPT -r 11 2>/dev/null | grep -o '{BLF-CRYPT}.*')"
+        others > "$new"
+        echo "$address:$hash" >> "$new"
+        replace "$new"
+        echo "Saved $address"
+        ;;
+    remove)
+        others > "$new"
+        replace "$new"
+        echo "Removed $address"
+        ;;
+    *)
+        exit 1
+        ;;
+esac
