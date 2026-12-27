@@ -111,10 +111,14 @@ namespace WorkerService
                 return null;
             }
 
-            // otherwise any account could sign a message as another account
-            if (message.Headers.Count(header => header.Id == HeaderId.From) != 1 || message.From.Mailboxes.Count() != 1 || string.Equals(message.From.Mailboxes.Single().Address, user, StringComparison.OrdinalIgnoreCase) == false)
+            // The From address is left to the sender's choice, so an account can
+            // send as any address. DKIM still signs with this server's own domain
+            // (_settings.Domain) below, so a From on another domain won't align for
+            // DMARC and may be spam-foldered or rejected by the recipient. A single
+            // From mailbox is still required — the signer reads exactly one.
+            if (message.Headers.Count(header => header.Id == HeaderId.From) != 1 || message.From.Mailboxes.Count() != 1)
             {
-                error = "the From header must match the login";
+                error = "the message must have exactly one From address";
                 return null;
             }
 
